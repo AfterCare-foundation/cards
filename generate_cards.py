@@ -2,30 +2,53 @@
 """
 AfterCare card generator.
 
-One HTML file = one A4 sheet (front page + back page).
+One HTML file = one A4 sheet (front page + back page), 8 cards of 91 x 60 mm
+with 3 mm bleed and square corners. Each card tears into two halves, and both
+halves carry the same token.
 Raw tokens are written only into the QR codes, never into a manifest
 or the terminal. Delete the HTML files after printing.
 
-SETUP:  pip3 install 'qrcode[pil]' Pillow
+SETUP:  pip3 install qrcode
 USAGE:  python3 generate_cards.py --count 20 --domain after-care.eu
 """
 
 import argparse
 import base64
-import io
 import os
 import secrets
+from html import escape
 
 try:
     import qrcode
 except ImportError:
-    print("Run: pip3 install 'qrcode[pil]' Pillow")
+    print("Run: pip3 install qrcode")
     raise SystemExit(1)
 
 
 CARDS_PER_ROW = 2
 ROWS_PER_SHEET = 4
 CARDS_PER_SHEET = CARDS_PER_ROW * ROWS_PER_SHEET
+
+# Millimetres. The sheet is centred on the page, so front and back line up
+# when the paper is flipped on the long edge.
+PAGE_W, PAGE_H = 210, 297
+CARD_W, CARD_H = 91, 60
+BLEED = 3
+GAP = 2 * BLEED
+LEFT = (PAGE_W - CARDS_PER_ROW * CARD_W - (CARDS_PER_ROW - 1) * GAP) / 2
+TOP = (PAGE_H - ROWS_PER_SHEET * CARD_H - (ROWS_PER_SHEET - 1) * GAP) / 2
+
+INK = "#17102b"
+NIGHT = "#0a0a10"
+LILAC = "#a78bfa"
+VIOLET = "#4b32ab"
+
+ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+
+
+def asset_uri(name, mime):
+    with open(os.path.join(ASSETS, name), "rb") as handle:
+        return f"data:{mime};base64," + base64.b64encode(handle.read()).decode("ascii")
 
 
 def generate_token():
@@ -37,145 +60,164 @@ def token_to_url(token, domain):
     return f"https://{domain}/connect#et={token}"
 
 
-def generate_qr_b64(url):
+def qr_svg(url, x, y, size):
+    """QR code as one vector path. The quiet zone is the white card around it."""
     qr = qrcode.QRCode(
         version=None,
         error_correction=qrcode.constants.ERROR_CORRECT_M,
-        box_size=10,
-        border=4,
+        border=0,
     )
     qr.add_data(url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return base64.b64encode(buf.getvalue()).decode("ascii")
+    matrix = qr.get_matrix()
+    path = "".join(
+        f"M{col} {row}h1v1h-1z"
+        for row, line in enumerate(matrix)
+        for col, dark in enumerate(line)
+        if dark
+    )
+    return (
+        f'<g transform="translate({x} {y}) scale({size / len(matrix):.5f})">'
+        f'<path class="qr" d="{path}" fill="{INK}" shape-rendering="crispEdges"/></g>'
+    )
 
 
-def card_pair_html(token, domain):
-    b64 = generate_qr_b64(token_to_url(token, domain))
-    return f'''<div class="card-pair">
-      <span class="mark tl"></span><span class="mark tr"></span>
-      <span class="mark bl"></span><span class="mark br"></span>
-      <div class="card-half left">
-        <div class="card-content">
-          <div class="logo-row"><span class="logo-icon">♥</span><span class="brand">AfterCare</span></div>
-          <div class="qr-wrap"><img src="data:image/png;base64,{b64}"></div>
-        </div>
-      </div>
-      <div class="perf"><div class="perf-line"></div></div>
-      <div class="card-half right">
-        <div class="card-content">
-          <div class="logo-row"><span class="logo-icon">♥</span><span class="brand">AfterCare</span></div>
-          <div class="qr-wrap"><img src="data:image/png;base64,{b64}"></div>
-        </div>
-      </div>
-    </div>'''
+def text(x, y, size, content, fill=INK, bold=False, end=False, lang="en"):
+    weight = 600 if bold else 400
+    anchor = ' text-anchor="end"' if end else ""
+    return (
+        f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" '
+        f'fill="{fill}" lang="{lang}"{anchor}>{escape(content)}</text>'
+    )
 
 
-def dark_back_pair():
-    return '''<div class="card-pair">
-      <span class="mark tl"></span><span class="mark tr"></span>
-      <span class="mark bl"></span><span class="mark br"></span>
-      <div class="card-half left"></div>
-      <div class="perf"><div class="perf-line"></div></div>
-      <div class="card-half right"></div>
-    </div>'''
+TEAR_LINE = (
+    '<line x1="455" y1="0" x2="455" y2="600" stroke="#8f8a9c" '
+    'stroke-width="2" stroke-dasharray="6 5"/>'
+)
 
 
-def rows_html(rows, pair_html):
-    html = ""
-    for row in rows:
-        pairs = "".join(pair_html(token) for token in row)
-        html += f'<div class="card-row">{pairs}</div>\n'
-    return html
+# Card artwork uses 10 units per millimetre: 910 x 600, plus 30 of bleed.
+def front_art():
+    return "".join([
+        f'<rect x="-30" y="-30" width="485" height="660" fill="{NIGHT}"/>',
+        f'<rect x="455" y="-30" width="485" height="660" fill="{LILAC}"/>',
+        '<use href="#logo-left"/><use href="#logo-right"/>',
+        TEAR_LINE,
+        text(42, 520.6, 36, "AfterCare", "#f4f4f6", bold=True),
+        text(42, 554.8, 23, "Anonymous STI notification", "#f4f4f6"),
+        text(868, 520.6, 36, "AfterCare", bold=True, end=True),
+        text(868, 554.8, 23, "Anonyme STI-Benachrichtigung", end=True, lang="de"),
+    ])
 
 
-def sheet_html(rows, domain, sheet_no, sheet_count):
-    """Front page, then back page mirrored vertically for a short-edge flip."""
-    front = rows_html(rows, lambda token: card_pair_html(token, domain))
-    back = rows_html(list(reversed(rows)), lambda _token: dark_back_pair())
-    cards_here = sum(len(row) for row in rows)
+def back_half(x, url, domain):
+    left = x + 36
+    side = left + 233
+    parts = [
+        text(left, 67.9, 34, "AfterCare", VIOLET, bold=True),
+        text(left, 98.6, 23, "Anonymous STI notification"),
+        text(left, 125.9, 21, "Anonyme STI-Benachrichtigung", lang="de"),
+        qr_svg(url, left, 154, 205),
+    ]
+    for i, line in enumerate(["Free", "No names", "Nothing", "for sale"]):
+        parts.append(text(side, 174.4 + 26 * i, 21, line, bold=True))
+    for i, line in enumerate(["Kostenlos", "Ohne Namen", "Kein Verkauf"]):
+        parts.append(text(side, 301.4 + 26 * i, 21, line, lang="de"))
+    parts += [
+        text(left, 407.6, 23, "One half each. Scan in the app", bold=True),
+        text(left, 436.6, 23, "at home, then throw it away.", bold=True),
+        text(left, 469.9, 21, "Je eine H\u00e4lfte. Zu Hause in der", lang="de"),
+        text(left, 496.9, 21, "App scannen, dann wegwerfen.", lang="de"),
+        text(left, 559.8, 25, domain, VIOLET, bold=True),
+    ]
+    return "".join(parts)
+
+
+def back_art(token, domain):
+    url = token_to_url(token, domain)
+    return back_half(0, url, domain) + TEAR_LINE + back_half(470, url, domain)
+
+
+def card_position(index):
+    row, col = divmod(index, CARDS_PER_ROW)
+    return LEFT + col * (CARD_W + GAP), TOP + row * (CARD_H + GAP)
+
+
+def crop_marks():
+    """Trim lines, drawn only in the page margin so they never touch a card."""
+    near, far = BLEED + 0.5, BLEED + 3.5
+    right = PAGE_W - LEFT
+    bottom = PAGE_H - TOP
+    lines = []
+    for col in range(CARDS_PER_ROW):
+        for x in (LEFT + col * (CARD_W + GAP), LEFT + col * (CARD_W + GAP) + CARD_W):
+            lines += [(x, TOP - far, x, TOP - near), (x, bottom + near, x, bottom + far)]
+    for row in range(ROWS_PER_SHEET):
+        for y in (TOP + row * (CARD_H + GAP), TOP + row * (CARD_H + GAP) + CARD_H):
+            lines += [(LEFT - far, y, LEFT - near, y), (right + near, y, right + far, y)]
+    return "".join(
+        f'<line x1="{a:g}" y1="{b:g}" x2="{c:g}" y2="{d:g}" stroke="#111" stroke-width=".2"/>'
+        for a, b, c, d in lines
+    )
+
+
+def page_html(cards, caption):
+    placed = ""
+    for index, art in enumerate(cards):
+        x, y = card_position(index)
+        placed += f'<g class="card" transform="translate({x:g} {y:g}) scale(.1)">{art}</g>\n'
+    return f'''<svg class="page" viewBox="0 0 {PAGE_W} {PAGE_H}" xmlns="http://www.w3.org/2000/svg">
+<text x="{PAGE_W / 2:g}" y="9" font-size="2.4" fill="#555" text-anchor="middle">{escape(caption)}</text>
+{crop_marks()}
+{placed}</svg>'''
+
+
+def sheet_html(tokens, domain, sheet_no, sheet_count):
+    label = f"Sheet {sheet_no} of {sheet_count}, {len(tokens)} cards. Print at 100%, both sides, flip on the LONG edge."
+    front = page_html([front_art() for _ in tokens], f"AfterCare, front. {label}")
+    # The front has no token on it, so the back needs no mirroring: only a
+    # part-filled last row has to be moved to sit behind its front.
+    slots = list(tokens)
+    if len(slots) % CARDS_PER_ROW:
+        slots.insert(len(slots) - 1, None)
+    back = page_html(
+        [back_art(token, domain) if token else "" for token in slots],
+        f"AfterCare, back. {label}",
+    )
     return f'''<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <title>AfterCare sheet {sheet_no} of {sheet_count}</title>
 <style>
-*,*::before,*::after{{box-sizing:border-box;margin:0;padding:0}}
-@page{{size:A4 portrait;margin:6mm}}
-body{{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;background:#e8e8e8;}}
-.page{{
-  background:white;width:198mm;min-height:285mm;margin:0 auto 8mm;
-  padding:4mm;position:relative;page-break-after:always;
-}}
-.header{{font-size:7px;color:#999;text-align:center;
-  padding-bottom:3mm;margin-bottom:3mm;
-  border-bottom:.5px solid #ddd;line-height:1.5;}}
-.card-row{{display:flex;flex-direction:row;justify-content:center;gap:6mm;margin-bottom:6mm;}}
-.card-pair{{
-  display:flex;flex-direction:row;align-items:stretch;
-  width:91mm;height:60mm;flex-shrink:0;position:relative;
-}}
-.card-half{{width:44mm;height:60mm;background:#1E1035;position:relative;overflow:hidden;flex-shrink:0;}}
-.card-half.left{{border-radius:3mm 0 0 3mm;}}
-.card-half.right{{border-radius:0 3mm 3mm 0;}}
-.card-content{{
-  position:absolute;inset:3mm;display:flex;flex-direction:column;
-  align-items:center;justify-content:space-between;padding:1mm;
-}}
-.logo-row{{display:flex;align-items:center;gap:1.5mm;width:100%;}}
-.logo-icon{{font-size:9px;color:#8B3FCC;line-height:1;}}
-.brand{{font-size:6.5px;font-weight:700;color:#fff;letter-spacing:.4px;}}
-.qr-wrap{{
-  width:28mm;height:28mm;background:white;border-radius:1.5mm;
-  display:flex;align-items:center;justify-content:center;padding:.5mm;flex-shrink:0;
-}}
-.qr-wrap img{{width:100%;height:100%;display:block;}}
-.perf{{
-  width:3mm;height:60mm;background:#1E1035;
-  display:flex;align-items:center;justify-content:center;position:relative;flex-shrink:0;
-}}
-.perf-line{{
-  position:absolute;top:0;bottom:0;left:50%;
-  border-left:2px dotted rgba(255,255,255,0.65);transform:translateX(-50%);
-}}
-.mark{{position:absolute;width:3mm;height:3mm;}}
-.mark.tl{{top:-3.5mm;left:-3.5mm;border-top:.25mm solid #111;border-left:.25mm solid #111;}}
-.mark.tr{{top:-3.5mm;right:-3.5mm;border-top:.25mm solid #111;border-right:.25mm solid #111;}}
-.mark.bl{{bottom:-3.5mm;left:-3.5mm;border-bottom:.25mm solid #111;border-left:.25mm solid #111;}}
-.mark.br{{bottom:-3.5mm;right:-3.5mm;border-bottom:.25mm solid #111;border-right:.25mm solid #111;}}
+@font-face{{font-family:Poppins;font-weight:400;src:url({asset_uri("poppins-regular.woff2", "font/woff2")}) format("woff2")}}
+@font-face{{font-family:Poppins;font-weight:600;src:url({asset_uri("poppins-semibold.woff2", "font/woff2")}) format("woff2")}}
+@page{{size:A4 portrait;margin:0}}
+*{{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+html,body{{margin:0;padding:0;background:#e8e8e8}}
+text{{font-family:Poppins,"Helvetica Neue",Helvetica,Arial,sans-serif}}
+.page{{display:block;width:210mm;height:296.9mm;margin:0 auto 8mm;background:#fff}}
 @media print{{
-  body{{background:white;}}
-  .page{{margin:0;page-break-after:always;}}
-  .card-pair,.card-row,.page{{page-break-inside:avoid;break-inside:avoid;}}
+  html,body{{background:#fff}}
+  .page{{margin:0;break-inside:avoid}}
+  .page+.page{{break-before:page}}
 }}
 </style>
 </head>
 <body>
-<div class="page">
-  <div class="header">
-    <strong>AfterCare — front</strong> &nbsp;·&nbsp;
-    Sheet {sheet_no} of {sheet_count} &nbsp;·&nbsp; {cards_here} cards &nbsp;·&nbsp; {domain}<br>
-    100% scale &nbsp;·&nbsp; background graphics on &nbsp;·&nbsp; crop marks show the trim
-  </div>
-  {front}
-</div>
-<div class="page">
-  <div class="header">
-    <strong>AfterCare — back</strong> &nbsp;·&nbsp;
-    Sheet {sheet_no} of {sheet_count}<br>
-    Flip this sheet on the short edge (top to bottom), then print this page
-  </div>
-  {back}
-</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<image id="logo-left" href="{asset_uri("logo-left.svg", "image/svg+xml")}" x="226.5" y="48" width="227.5" height="442"/>
+<image id="logo-right" href="{asset_uri("logo-right.svg", "image/svg+xml")}" x="464" y="48" width="213" height="442"/>
+</defs></svg>
+{front}
+{back}
 </body>
 </html>'''
 
 
-def chunk_rows(tokens):
-    rows = [tokens[i:i + CARDS_PER_ROW] for i in range(0, len(tokens), CARDS_PER_ROW)]
-    return [rows[i:i + ROWS_PER_SHEET] for i in range(0, len(rows), ROWS_PER_SHEET)]
+def chunk_sheets(tokens):
+    return [tokens[i:i + CARDS_PER_SHEET] for i in range(0, len(tokens), CARDS_PER_SHEET)]
 
 
 def clear_previous_sheets(out_dir):
@@ -195,14 +237,14 @@ def main():
         parser.error("--count must be at least 1")
 
     tokens = [generate_token() for _ in range(args.count)]
-    sheets = chunk_rows(tokens)
+    sheets = chunk_sheets(tokens)
     out_dir = os.path.abspath(args.output)
     os.makedirs(out_dir, exist_ok=True)
     clear_previous_sheets(out_dir)
 
-    for index, rows in enumerate(sheets, start=1):
+    for index, sheet_tokens in enumerate(sheets, start=1):
         path = os.path.join(out_dir, f"sheet-{index:03d}.html")
-        html = sheet_html(rows, args.domain, index, len(sheets))
+        html = sheet_html(sheet_tokens, args.domain, index, len(sheets))
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(html)
 
@@ -210,12 +252,10 @@ def main():
     print("Tokens are only inside the QR codes. Delete this folder after printing.")
     print("""
 For each sheet-NNN.html:
-  1. Open in Chrome — File → Print
-  2. Background graphics: ON. Scale: 100%. Paper: A4 portrait
-  3. Print page 1 (front)
-  4. Flip that sheet on the short edge (top to bottom)
-  5. Print page 2 (back)
-  6. Cut on the crop marks and score the centre perforation
+  1. Open in a browser, then print
+  2. Paper: A4 portrait, 250 g. Scale: 100%. Margins: none. Background graphics: ON
+  3. Print both sides, flip on the LONG edge
+  4. Cut on the crop marks (square corners) and perforate the dashed centre line
 """)
 
 
