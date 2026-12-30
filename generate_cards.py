@@ -5,8 +5,8 @@ AfterCare card generator.
 One HTML file = one A4 sheet (front page + back page), 8 cards of 91 x 60 mm
 with 3 mm bleed and square corners. Each card tears into two halves, and both
 halves carry the same token.
-Raw tokens are written only into the QR codes, never into a manifest
-or the terminal. Delete the HTML files after printing.
+Raw tokens are written only onto the cards, as a QR code and as a backup code
+to type, never into a manifest or the terminal. Delete the HTML files after printing.
 
 SETUP:  pip3 install qrcode
 USAGE:  python3 generate_cards.py --count 20 --domain after-care.eu
@@ -14,6 +14,7 @@ USAGE:  python3 generate_cards.py --count 20 --domain after-care.eu
 
 import argparse
 import base64
+import hashlib
 import os
 import secrets
 from html import escape
@@ -42,6 +43,7 @@ INK = "#17102b"
 NIGHT = "#0a0a10"
 LILAC = "#a78bfa"
 VIOLET = "#4b32ab"
+GREY = "#5d566f"
 
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 
@@ -60,12 +62,34 @@ def token_to_url(token, domain):
     return f"https://{domain}/connect#et={token}"
 
 
+# Capitals and digits without I, L, O and U, so nothing is mistaken for 1, 0 or V.
+CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+# Width of each character in Poppins Regular, in thousandths of the font size.
+CODE_WIDTHS = dict(zip(CODE_ALPHABET, [
+    628, 320, 575, 589, 629, 628, 635, 546, 631, 630, 674, 613, 772, 707, 513, 504,
+    778, 692, 530, 599, 861, 703, 579, 788, 608, 587, 541, 676, 976, 621, 584, 541,
+]))
+
+
+def backup_code(token):
+    """The token to type if the QR code is damaged: 7 groups of 4 characters.
+
+    26 characters carry the 16 raw bytes, 5 bits each, with two zero bits at the
+    end. The last 2 are a check for typos: the low 10 bits of the first two bytes
+    of SHA-256 over the raw bytes.
+    """
+    raw = base64.urlsafe_b64decode(token + "==")
+    check = int.from_bytes(hashlib.sha256(raw).digest()[:2], "big") & 0x3FF
+    number = (int.from_bytes(raw, "big") << 2) << 10 | check
+    code = "".join(CODE_ALPHABET[(number >> (5 * i)) & 31] for i in range(27, -1, -1))
+    return [code[i:i + 4] for i in range(0, 28, 4)]
+
+
 def qr_svg(url, x, y, size):
     """QR code as one vector path. The quiet zone is the white card around it."""
-    # Level H: about 30% of the code may be damaged. Cards go through a night out.
     qr = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_H,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
         border=0,
     )
     qr.add_data(url)
@@ -105,21 +129,40 @@ def front_art():
         f'<rect x="455" y="-30" width="485" height="660" fill="{LILAC}"/>',
         '<use href="#logo-left"/><use href="#logo-right"/>',
         TEAR_LINE,
-        text(42, 520.6, 36, "AfterCare", "#f4f4f6", bold=True),
-        text(42, 554.8, 23, "Anonymous STI notification", "#f4f4f6"),
-        text(868, 520.6, 36, "AfterCare", bold=True, end=True),
-        text(868, 554.8, 23, "Anonyme STI-Benachrichtigung", end=True, lang="de"),
+        # Both languages on each half: nobody knows who gets which one.
+        text(42, 501, 36, "AfterCare", "#f4f4f6", bold=True),
+        text(42, 532, 21.5, "Anonymous STI notification", "#f4f4f6"),
+        text(42, 559, 21.5, "Anonyme STI-Benachrichtigung", "#f4f4f6", lang="de"),
+        text(868, 501, 36, "AfterCare", bold=True, end=True),
+        text(868, 532, 21.5, "Anonymous STI notification", end=True),
+        text(868, 559, 21.5, "Anonyme STI-Benachrichtigung", end=True, lang="de"),
     ])
 
 
-def back_half(x, url, domain):
+def code_line(x, y, token):
+    """The backup code from the left to the right margin of one half, with equal gaps."""
+    width, min_gap = 368, 6
+    groups = backup_code(token)
+    # A code with many wide letters gets slightly smaller, so the groups stay apart.
+    units = sum(CODE_WIDTHS[char] for group in groups for char in group) / 1000
+    size = round(min(17, (width - min_gap * (len(groups) - 1)) / units), 2)
+    widths = [sum(CODE_WIDTHS[char] for char in group) * size / 1000 for group in groups]
+    gap = (width - sum(widths)) / (len(groups) - 1)
+    parts, left = [], x + 36
+    for group, group_width in zip(groups, widths):
+        parts.append(text(round(left, 1), y, size, group, GREY))
+        left += group_width + gap
+    return "".join(parts)
+
+
+def back_half(x, token, domain):
     left = x + 36
     side = left + 233
     parts = [
         text(left, 67.9, 34, "AfterCare", VIOLET, bold=True),
         text(left, 98.6, 23, "Anonymous STI notification"),
         text(left, 125.9, 21, "Anonyme STI-Benachrichtigung", lang="de"),
-        qr_svg(url, left, 154, 205),
+        qr_svg(token_to_url(token, domain), left, 154, 205),
     ]
     for i, line in enumerate(["Free", "No names", "Nothing", "for sale"]):
         parts.append(text(side, 174.4 + 26 * i, 21, line, bold=True))
@@ -130,14 +173,15 @@ def back_half(x, url, domain):
         text(left, 436.6, 23, "at home, then throw it away.", bold=True),
         text(left, 469.9, 21, "Je eine H\u00e4lfte. Zu Hause in der", lang="de"),
         text(left, 496.9, 21, "App scannen, dann wegwerfen.", lang="de"),
-        text(left, 559.8, 25, domain, VIOLET, bold=True),
+        text(left, 538, 25, domain, VIOLET, bold=True),
+        # Far from the QR code, so one stain does not ruin both. The app explains it.
+        code_line(x, 568, token),
     ]
     return "".join(parts)
 
 
 def back_art(token, domain):
-    url = token_to_url(token, domain)
-    return back_half(0, url, domain) + TEAR_LINE + back_half(470, url, domain)
+    return back_half(0, token, domain) + TEAR_LINE + back_half(470, token, domain)
 
 
 def card_position(index):
@@ -250,7 +294,7 @@ def main():
             handle.write(html)
 
     print(f"Wrote {len(sheets)} sheet(s), {args.count} card(s), to {out_dir}")
-    print("Tokens are only inside the QR codes. Delete this folder after printing.")
+    print("The tokens are readable on the cards. Delete this folder after printing.")
     print("""
 For each sheet-NNN.html:
   1. Open in a browser, then print
