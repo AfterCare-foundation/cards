@@ -62,9 +62,10 @@ def token_to_url(token, domain):
 
 def qr_svg(url, x, y, size):
     """QR code as one vector path. The quiet zone is the white card around it."""
+    # Level H: about 30% of the code may be damaged. Cards go through a night out.
     qr = qrcode.QRCode(
         version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        error_correction=qrcode.constants.ERROR_CORRECT_H,
         border=0,
     )
     qr.add_data(url)
