@@ -169,10 +169,10 @@ def back_half(x, token, domain):
     for i, line in enumerate(["Kostenlos", "Ohne Namen", "Kein Verkauf"]):
         parts.append(text(side, 293.4 + 26 * i, 21, line, lang="de"))
     parts += [
-        text(left, 388, 22, "One half each. Scan in the app", bold=True),
-        text(left, 416, 22, "at home, then throw it away.", bold=True),
-        text(left, 449, 22, "Je eine H\u00e4lfte. Zu Hause in der", lang="de"),
-        text(left, 477, 22, "App scannen, dann wegwerfen.", lang="de"),
+        text(left, 388, 22, "One half each. Scan at home", bold=True),
+        text(left, 416, 22, "with your phone camera.", bold=True),
+        text(left, 449, 22, "Je eine H\u00e4lfte. Zu Hause mit der", lang="de"),
+        text(left, 477, 22, "Handykamera scannen.", lang="de"),
         text(left, 526, 25, domain, VIOLET, bold=True),
         # Far from the QR code, so one stain does not ruin both. The app explains it.
         code_line(x, 570, token),
