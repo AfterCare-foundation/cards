@@ -131,11 +131,11 @@ def front_art():
         TEAR_LINE,
         # Both languages on each half: nobody knows who gets which one.
         text(42, 501, 36, "AfterCare", "#f4f4f6", bold=True),
-        text(42, 532, 21.5, "Anonymous STI notification", "#f4f4f6"),
-        text(42, 559, 21.5, "Anonyme STI-Benachrichtigung", "#f4f4f6", lang="de"),
+        text(42, 531, 22, "Anonymous STI notification", "#f4f4f6", bold=True),
+        text(42, 559, 22, "Anonyme STI-Benachrichtigung", "#f4f4f6", lang="de"),
         text(868, 501, 36, "AfterCare", bold=True, end=True),
-        text(868, 532, 21.5, "Anonymous STI notification", end=True),
-        text(868, 559, 21.5, "Anonyme STI-Benachrichtigung", end=True, lang="de"),
+        text(868, 531, 22, "Anonymous STI notification", bold=True, end=True),
+        text(868, 559, 22, "Anonyme STI-Benachrichtigung", end=True, lang="de"),
     ])
 
 
@@ -159,23 +159,23 @@ def back_half(x, token, domain):
     left = x + 36
     side = left + 233
     parts = [
-        text(left, 67.9, 34, "AfterCare", VIOLET, bold=True),
-        text(left, 98.6, 23, "Anonymous STI notification"),
-        text(left, 125.9, 21, "Anonyme STI-Benachrichtigung", lang="de"),
-        qr_svg(token_to_url(token, domain), left, 154, 205),
+        text(left, 60, 34, "AfterCare", VIOLET, bold=True),
+        text(left, 90.7, 22, "Anonymous STI notification", bold=True),
+        text(left, 118.7, 22, "Anonyme STI-Benachrichtigung", lang="de"),
+        qr_svg(token_to_url(token, domain), left, 146, 205),
     ]
     for i, line in enumerate(["Free", "No names", "Nothing", "for sale"]):
-        parts.append(text(side, 174.4 + 26 * i, 21, line, bold=True))
+        parts.append(text(side, 166.4 + 26 * i, 21, line, bold=True))
     for i, line in enumerate(["Kostenlos", "Ohne Namen", "Kein Verkauf"]):
-        parts.append(text(side, 301.4 + 26 * i, 21, line, lang="de"))
+        parts.append(text(side, 293.4 + 26 * i, 21, line, lang="de"))
     parts += [
-        text(left, 407.6, 23, "One half each. Scan in the app", bold=True),
-        text(left, 436.6, 23, "at home, then throw it away.", bold=True),
-        text(left, 469.9, 21, "Je eine H\u00e4lfte. Zu Hause in der", lang="de"),
-        text(left, 496.9, 21, "App scannen, dann wegwerfen.", lang="de"),
-        text(left, 538, 25, domain, VIOLET, bold=True),
+        text(left, 388, 22, "One half each. Scan in the app", bold=True),
+        text(left, 416, 22, "at home, then throw it away.", bold=True),
+        text(left, 449, 22, "Je eine H\u00e4lfte. Zu Hause in der", lang="de"),
+        text(left, 477, 22, "App scannen, dann wegwerfen.", lang="de"),
+        text(left, 526, 25, domain, VIOLET, bold=True),
         # Far from the QR code, so one stain does not ruin both. The app explains it.
-        code_line(x, 568, token),
+        code_line(x, 570, token),
     ]
     return "".join(parts)
 
